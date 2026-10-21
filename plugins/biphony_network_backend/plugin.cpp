@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -16,6 +17,11 @@ namespace {
 // after connecting, so the server knows it's safe to start sending (see the
 // peer_connected_ comment in plugin.hpp).
 const std::string HELLO_TOPIC = "illixr_hello";
+
+std::string env_or_empty(const char* name) {
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : std::string();
+}
 
 std::vector<std::string> split_comma_separated(const std::string& value) {
     std::vector<std::string> parts;
@@ -37,7 +43,9 @@ std::vector<std::string> split_comma_separated(const std::string& value) {
 
 biphony_network_backend::biphony_network_backend(const std::string& name_, phonebook* pb_)
     : plugin(name_, pb_)
-    , switchboard_{pb_->lookup_impl<switchboard>()} {
+    , switchboard_{pb_->lookup_impl<switchboard>()}
+    , rtt_logger_{env_or_empty("ILLIXR_LATENCY_CSV")}
+    , start_time_{std::chrono::steady_clock::now()} {
     // Surfaces engine-internal errors (e.g. stream_send failures) that would
     // otherwise be silently discarded, since Biphony's FFI never installs a
     // log backend on its own. Controlled by RUST_LOG (e.g. RUST_LOG=quiche_apps=debug).
@@ -186,7 +194,7 @@ uint8_t biphony_network_backend::map_priority(network::topic_config::priority_ty
 
 template<typename Engine>
 bool biphony_network_backend::send_raw(Engine& engine, uint64_t peer_client_id, const std::string& topic_name,
-                                       const std::string& message, uint8_t biphony_priority) {
+                                       const std::string& message, uint8_t biphony_priority, bool track_rtt) {
     // Wire payload: topic_name_length:4B (uint32) | topic_name | seq:8B (uint64, per topic) | message
     // The receiver delivers each topic in seq order (see deliver_in_order), so
     // a seq is consumed only when try_send() accepts the message; a refused
@@ -194,6 +202,7 @@ bool biphony_network_backend::send_raw(Engine& engine, uint64_t peer_client_id, 
     // No outer total_length prefix is needed (unlike tcp_network_backend's
     // hand-rolled byte-stream framing): Biphony already delivers one complete
     // logical message per recv() call.
+    // The seq also identifies the message in RTT acks (see handle_latency_ack).
     // (DIAG: that claim is checked by counting recv deliveries with fin == false.)
     std::lock_guard<std::mutex> stats_lock(stats_mutex_);
     topic_stats&                stats = stats_[topic_name];
@@ -206,8 +215,21 @@ bool biphony_network_backend::send_raw(Engine& engine, uint64_t peer_client_id, 
     std::memcpy(packet.data() + 4 + topic_name.size(), &seq, 8);
     std::memcpy(packet.data() + 4 + topic_name.size() + 8, message.data(), message.size());
 
+    // Recorded before try_send() so that an ack arriving before try_send()
+    // returns still finds its entry; undone below if the send is refused.
+    network::pending_send_tracker* pending = nullptr;
+    if (track_rtt) {
+        pending = &pending_sends_for(topic_name);
+        pending->record(seq, network::pending_send_info{std::chrono::steady_clock::now(), topic_name, message.size()});
+    }
+
     uint64_t stream_id = next_stream_id_.fetch_add(4);
     bool     ok        = engine.try_send(peer_client_id, stream_id, packet, /*fin=*/true, biphony_priority);
+    if (!ok && pending != nullptr) {
+        // The seq is reused for the next message of this topic.
+        network::pending_send_info unused;
+        pending->complete(seq, unused);
+    }
     if (ok) {
         stats.next_send_seq++;
         stats.sent++;
@@ -222,12 +244,12 @@ bool biphony_network_backend::send_raw(Engine& engine, uint64_t peer_client_id, 
 }
 
 void biphony_network_backend::send_to_peer(const std::string& topic_name, std::string&& message,
-                                           network::topic_config::priority_type priority) {
+                                           network::topic_config::priority_type priority, bool track_rtt) {
     uint8_t prio = map_priority(priority);
     if (client) {
         // biphony::Client only ever talks to one server; the client_id
         // argument is ignored on the client side.
-        send_raw(*client_engine_, /*peer_client_id=*/0, topic_name, message, prio);
+        send_raw(*client_engine_, /*peer_client_id=*/0, topic_name, message, prio, track_rtt);
     } else {
         while (!peer_connected_ && running_) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -236,7 +258,7 @@ void biphony_network_backend::send_to_peer(const std::string& topic_name, std::s
         if (!running_) {
             return;
         }
-        send_raw(*server_engine_, SERVER_CLIENT_ID, topic_name, message, prio);
+        send_raw(*server_engine_, SERVER_CLIENT_ID, topic_name, message, prio, track_rtt);
     }
 }
 
@@ -329,6 +351,13 @@ void biphony_network_backend::run_read_loop(Engine& engine) {
             continue;
         }
 
+        if (topic_name == network::LATENCY_ACK_TOPIC) {
+            // Acks need no ordering; holding one back for an earlier ack
+            // would only inflate the RTT it reports.
+            handle_latency_ack(std::vector<char>(msg.data.begin() + 4 + topic_name_length + 8, msg.data.end()));
+            continue;
+        }
+
         deliver_in_order(topic_name, seq, std::vector<char>(msg.data.begin() + 4 + topic_name_length + 8, msg.data.end()));
     }
 }
@@ -351,10 +380,10 @@ void biphony_network_backend::deliver_in_order(const std::string& topic_name, ui
     if (seq > state.next_seq) {
         state.held.emplace(seq, std::move(message));
     } else {
-        topic_receive(topic_name, message);
+        topic_receive(topic_name, message, seq);
         state.next_seq++;
         for (auto it = state.held.begin(); it != state.held.end() && it->first == state.next_seq; it = state.held.erase(it)) {
-            topic_receive(topic_name, it->second);
+            topic_receive(topic_name, it->second, it->first);
             state.next_seq++;
         }
     }
@@ -394,10 +423,32 @@ void biphony_network_backend::topic_send(std::string topic_name, std::string&& m
         }
         priority = networked_topics_configs_[topic_name].priority;
     }
-    send_to_peer(topic_name, std::move(message), priority);
+    send_to_peer(topic_name, std::move(message), priority, /*track_rtt=*/rtt_logger_.enabled());
 }
 
-void biphony_network_backend::topic_receive(const std::string& topic_name, std::vector<char>& message) {
+network::pending_send_tracker& biphony_network_backend::pending_sends_for(const std::string& topic_name) {
+    std::lock_guard<std::mutex> lock(pending_mutex_);
+    return pending_sends_.try_emplace(topic_name).first->second;
+}
+
+void biphony_network_backend::handle_latency_ack(const std::vector<char>& message) {
+    // Ack payload: seq:8B (uint64, per topic) | topic_name
+    if (message.size() < 8) {
+        return;
+    }
+    uint64_t acked_seq;
+    std::memcpy(&acked_seq, message.data(), 8);
+    std::string                acked_topic(message.begin() + 8, message.end());
+    network::pending_send_info info;
+    if (pending_sends_for(acked_topic).complete(acked_seq, info)) {
+        auto   now     = std::chrono::steady_clock::now();
+        double rtt_ms  = std::chrono::duration<double, std::milli>(now - info.sent_at).count();
+        double send_ms = std::chrono::duration<double, std::milli>(info.sent_at - start_time_).count();
+        rtt_logger_.log(acked_seq, info.topic_name, info.bytes, send_ms, rtt_ms);
+    }
+}
+
+void biphony_network_backend::topic_receive(const std::string& topic_name, std::vector<char>& message, uint64_t seq) {
     if (topic_name == CONTROL_TOPIC) {
         std::string message_str(message.begin(), message.end());
         if (message_str.find("create_topic") == 0) {
@@ -430,6 +481,16 @@ void biphony_network_backend::topic_receive(const std::string& topic_name, std::
         return;
     }
 
+    if (rtt_logger_.enabled()) {
+        // Sent once the message is delivered in order, so the RTT includes
+        // any time it was held in the reorder buffer -- the latency the
+        // consumer actually sees, as with TCP's in-order delivery.
+        std::string ack_payload(8 + topic_name.size(), '\0');
+        std::memcpy(ack_payload.data(), &seq, 8);
+        std::memcpy(ack_payload.data() + 8, topic_name.data(), topic_name.size());
+        send_to_peer(network::LATENCY_ACK_TOPIC, std::move(ack_payload), network::topic_config::MEDIUM);
+    }
+
     network::topic_config cfg;
     {
         std::lock_guard<std::mutex> lock(topics_mutex_);
@@ -441,6 +502,7 @@ void biphony_network_backend::topic_receive(const std::string& topic_name, std::
 void biphony_network_backend::stop() {
     diag_report();
     diag_reporter_.stop();
+    rtt_logger_.flush();
     running_ = false;
     // close() signals shutdown AND unblocks the in-flight blocking recv() in
     // read_thread_, and joins Biphony's own internal engine thread before

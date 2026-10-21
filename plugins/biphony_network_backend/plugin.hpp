@@ -1,6 +1,7 @@
 #pragma once
 
 #include "illixr/diag_stats.hpp"
+#include "illixr/network/latency_instrumentation.hpp"
 #include "illixr/network/network_backend.hpp"
 #include "illixr/network/topic_config.hpp"
 #include "illixr/plugin.hpp"
@@ -8,6 +9,8 @@
 
 #include <atomic>
 #include <biphony.hpp>
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -34,7 +37,8 @@ public:
     void topic_create(std::string topic_name, network::topic_config& config) override;
     bool is_topic_networked(std::string topic_name) override;
     void topic_send(std::string topic_name, std::string&& message) override;
-    void topic_receive(const std::string& topic_name, std::vector<char>& message);
+    // seq: the message's per-topic sequence number, echoed back in its RTT ack.
+    void topic_receive(const std::string& topic_name, std::vector<char>& message, uint64_t seq);
     void start_client() override;
     void start_server() override;
     void stop() override;
@@ -49,11 +53,21 @@ private:
     template<typename Engine>
     void run_read_loop(Engine& engine);
 
+    // track_rtt: record the send in pending_sends_ so an RTT ack for it can be
+    // matched (only topic_send() sets it, and only when rtt_logger_ is enabled).
     template<typename Engine>
     bool send_raw(Engine& engine, uint64_t peer_client_id, const std::string& topic_name, const std::string& message,
-                  uint8_t biphony_priority);
+                  uint8_t biphony_priority, bool track_rtt = false);
 
-    void send_to_peer(const std::string& topic_name, std::string&& message, network::topic_config::priority_type priority);
+    void send_to_peer(const std::string& topic_name, std::string&& message, network::topic_config::priority_type priority,
+                      bool track_rtt = false);
+
+    // Handles a message on network::LATENCY_ACK_TOPIC: logs the RTT of the
+    // send it acknowledges.
+    void handle_latency_ack(const std::vector<char>& message);
+
+    // Returns the RTT tracker for one topic, creating it on first use.
+    network::pending_send_tracker& pending_sends_for(const std::string& topic_name);
 
     // Delivers a topic's messages to topic_receive() in sender seq order.
     void deliver_in_order(const std::string& topic_name, uint64_t seq, std::vector<char>&& message);
@@ -116,6 +130,20 @@ private:
     std::mutex                                             topics_mutex_;
     std::vector<std::string>                               networked_topics_;
     std::unordered_map<std::string, network::topic_config> networked_topics_configs_;
+
+    // Round-trip network latency instrumentation (see ILLIXR_LATENCY_CSV in
+    // docs/docs/plugin_README/README_network_backends.md). rtt_logger_ is
+    // disabled (all calls no-op) unless that env var is set.
+    //
+    // Sends are correlated with their acks by the per-topic seq already in
+    // the wire frame (the one deliver_in_order uses), so the ack carries the
+    // topic name as well as the seq and pending sends are tracked per topic.
+    // std::map: trackers are not movable, and references must stay valid
+    // after pending_mutex_ is released.
+    network::rtt_csv_logger                              rtt_logger_;
+    std::mutex                                           pending_mutex_;
+    std::map<std::string, network::pending_send_tracker> pending_sends_;
+    std::chrono::steady_clock::time_point                start_time_;
 
     // env-derived configuration
     bool is_client_ = false;
