@@ -75,9 +75,6 @@ biphony_network_backend::biphony_network_backend(const std::string& name_, phone
     if (switchboard_->get_env_char("ILLIXR_BIPHONY_CLIENT_ADDRESSES")) {
         client_addresses_ = split_comma_separated(switchboard_->get_env_char("ILLIXR_BIPHONY_CLIENT_ADDRESSES"));
     }
-    if (switchboard_->get_env_char("ILLIXR_BIPHONY_IDLE_TIMEOUT_MS")) {
-        idle_timeout_ms_ = std::stoull(switchboard_->get_env_char("ILLIXR_BIPHONY_IDLE_TIMEOUT_MS"));
-    }
 
     // Started before connecting, so that a client blocked in connect still reports.
     diag_reporter_.start(std::chrono::milliseconds(1000), [this]() {
@@ -114,7 +111,6 @@ void biphony_network_backend::start_client() {
     // biphony::ClientConfig expects a URL, not a bare socket address.
     std::string           connect_url = "https://" + server_address_ + "/";
     biphony::ClientConfig cfg(connect_url);
-    cfg.idle_timeout(idle_timeout_ms_);
     if (!steering_scheme_.empty()) {
         cfg.steering_scheme(steering_scheme_);
     }
@@ -158,7 +154,6 @@ void biphony_network_backend::start_server() {
     next_stream_id_ = 1; // server-initiated bidi streams: 1, 5, 9, ...
 
     biphony::ServerConfig cfg(server_address_, cert_path_, key_path_);
-    cfg.idle_timeout(idle_timeout_ms_);
     if (!steering_scheme_.empty()) {
         cfg.steering_scheme(steering_scheme_);
     }
