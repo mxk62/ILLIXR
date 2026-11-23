@@ -232,6 +232,32 @@ profiles:
       enable_verbose_errors: false
       enable_pre_sleep: false
 
+# Same as offload_rendering_vio_client/offload_rendering_vio_server, but using
+# biphony_network_backend instead of tcp_network_backend as the transport for
+# both the VIO and the rendering topics. On the server these plugins run inside
+# monado-service, which does not read the profile's env_vars, so the server
+# start script must export ILLIXR_OFFLOAD_{VIO,RENDERING}_TRANSPORT=biphony.
+
+  - offload_rendering_vio_client_biphony:
+    plugins: offline_imu,offline_cam,gtsam_integrator,pose_prediction,biphony_network_backend,offload_rendering_client,timewarp_vk,native_renderer,offload_vio.device_rx,offload_vio.device_tx
+    env_vars:
+      illixr_offload_vio_transport: biphony
+      illixr_offload_rendering_transport: biphony
+      enable_offload: false
+      enable_alignment: false
+      enable_verbose_errors: false
+      enable_pre_sleep: false
+
+  - offload_rendering_vio_server_biphony:
+    plugins: biphony_network_backend,offload_rendering_server,openvins,offload_vio.server_rx,offload_vio.server_tx
+    env_vars:
+      illixr_offload_vio_transport: biphony
+      illixr_offload_rendering_transport: biphony
+      enable_offload: false
+      enable_alignment: false
+      enable_verbose_errors: false
+      enable_pre_sleep: false
+
 # Hand Tracking.
 
   - hand_tracking:
