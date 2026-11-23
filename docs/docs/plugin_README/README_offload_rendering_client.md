@@ -6,6 +6,9 @@
 frames before updating the buffer pool. Setting the environment variable ``ILLIXR_USE_DEPTH_IMAGES`` to a non-zero value
 indicates that depth images are being received, and should thus also be decoded.
 
+``ILLIXR_OFFLOAD_RENDERING_TRANSPORT`` selects the network backend for the render poses the client sends to the server:
+``tcp`` (default), ``udp`` or ``biphony``. Set the same value on the server.
+
 When the client is an Android device with its own OpenXR runtime (e.g., Quest 3) you can enable overscanning to allow the
 onboard timewarp to produce complete images for display. To enable this feature set the `ILLIXR_OVERSCAN` environment
 variable in `main.cpp` to the scale factor you want to use. Testing has found a value of `1.1` works well for the Quest 3.

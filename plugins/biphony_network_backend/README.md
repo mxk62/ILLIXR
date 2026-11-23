@@ -8,7 +8,9 @@ separately from the TCP and UDP backends, so it no longer conflicts with them in
 phonebook. A topic uses
 it when its `topic_config::transport_method` is `BIPHONY`. The `offload_vio` plugins select
 it at run time with `ILLIXR_OFFLOAD_VIO_TRANSPORT=biphony`, which the
-`offload_vio_*_biphony` profiles set.
+`offload_vio_*_biphony` profiles set. The `offload_rendering_*` plugins select it with
+`ILLIXR_OFFLOAD_RENDERING_TRANSPORT=biphony`; the `offload_rendering_vio_*_biphony` profiles
+set both variables.
 
 ```
 ILLIXR_IS_CLIENT: Set to `1` if this process is acting as the client; otherwise `0`.

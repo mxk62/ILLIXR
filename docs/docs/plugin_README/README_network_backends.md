@@ -39,7 +39,8 @@ call takes a `network::topic_config` argument. The `topic_config` struct is used
 Plugins that want the transport to be chosen at run time rather than hard-coded can parse it from an environment variable
 with `network::parse_transport_method()` (declared in `illixr/network/topic_config.hpp`), which accepts `tcp`, `udp`, or
 `biphony` (case-insensitive) and treats an empty string as `tcp`. The `offload_vio` plugins do this with
-`ILLIXR_OFFLOAD_VIO_TRANSPORT`.
+`ILLIXR_OFFLOAD_VIO_TRANSPORT`, and the `offload_rendering_client`/`offload_rendering_server` plugins with
+`ILLIXR_OFFLOAD_RENDERING_TRANSPORT`.
 
 ### Network Backend Configuration
 

@@ -12,6 +12,8 @@ Relevant environment variables include:
   - ``ILLIXR_OFFLOAD_RENDERING_BITRATE`` sets the encoding bitrate.
   - ``ILLIXR_OFFLOAD_RENDERING_FRAMERATE`` sets the encoding framerate.
   - ``ILLIXR_OFFLOAD_RENDERING_NALU_ONLY`` set to non-zero indicates a Jetson client.
+  - ``ILLIXR_OFFLOAD_RENDERING_TRANSPORT`` selects the network backend for the encoded frames: ``tcp`` (default),
+    ``udp`` or ``biphony``. Set the same value on the client.
 
 When the client is an Android device with its own OpenXR runtime (e.g., Quest 3) you can enable overscanning to allow the
 onboard timewarp to produce complete images for display. To enable this feature set the `ILLIXR_OVERSCAN` environment

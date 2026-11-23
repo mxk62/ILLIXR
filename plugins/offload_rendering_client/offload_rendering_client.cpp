@@ -105,7 +105,10 @@ offload_rendering_client::offload_rendering_client(const std::string& name, phon
     , modal_texture_reader_{switchboard_->get_buffered_reader<boba_modal_texture>("boba_modal_texture")}
 #endif
 #ifndef USING_OPENXR
-    , pose_writer_{switchboard_->get_network_writer<pose::fast_head_pose_type>("render_pose", {})}
+    , pose_writer_{switchboard_->get_network_writer<pose::fast_head_pose_type>(
+          "render_pose",
+          network::topic_config{network::topic_config::BOOST,
+                                network::parse_transport_method(switchboard_->get_env("ILLIXR_OFFLOAD_RENDERING_TRANSPORT"))})}
 #endif
 #ifndef USING_OPENXR
     , pose_prediction_{pb->lookup_impl<pose_prediction>()}
