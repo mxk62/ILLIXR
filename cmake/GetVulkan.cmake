@@ -70,6 +70,16 @@ else()
                      PKG_CONF vulkan
     )
     set(Vulkan_LIBRARIES "vulkan" CACHE STRING "")
+    # clearVars() above dropped the glslangValidator path. ILLIXR-vulkan has
+    # been built and installed into the prefix at this point, so use its
+    # glslangValidator for the shader targets (e.g. timewarp_vk). Without it
+    # a build without Monado fails with "Vulkan_GLSLANG_VALIDATOR_EXECUTABLE-NOTFOUND".
+    if(NOT Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
+        find_program(Vulkan_GLSLANG_VALIDATOR_EXECUTABLE glslangValidator
+                     HINTS ${CMAKE_INSTALL_PREFIX}/bin
+                     NO_DEFAULT_PATH
+        )
+    endif()
 endif()
 
 set(EXTERNAL_PROJECTS ${EXTERNAL_PROJECTS})
