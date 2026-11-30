@@ -38,6 +38,12 @@ ILLIXR_BIPHONY_CLIENT_ADDRESSES: Comma-separated list of extra local "ip:port"
 ```
 ILLIXR_BIPHONY_CERT_PATH: Path to the TLS certificate file.
 ILLIXR_BIPHONY_KEY_PATH: Path to the TLS private key file.
+ILLIXR_BIPHONY_DISABLE_GSO: Set to `1` to turn off UDP GSO in Biphony's server
+  engine (default `0`: GSO on where the kernel supports it). With GSO off the
+  server sends one datagram per system call. Biphony versions without the fix
+  for its issue #40 need this for multipath steering schemes such as
+  `biphony_message` at higher bitrates: there, a send burst over 64 KB fails
+  with EMSGSIZE, Biphony's engine thread exits and the connection stalls.
 ```
 
 ### Optional, both roles

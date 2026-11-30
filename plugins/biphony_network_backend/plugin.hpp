@@ -167,6 +167,13 @@ private:
     // 0 here must mean "don't call it", not "call it with 0".
     uint64_t initial_max_path_id_ = 0;
 
+    // Server-only: turn off UDP GSO in Biphony's server engine, so it sends
+    // one datagram per system call (as the client engine always does). With
+    // GSO on, Biphony up to issue #40 hands bursts over 64 KB to a single GSO
+    // sendmsg(), which Linux refuses with EMSGSIZE; the engine thread then
+    // exits and the connection stalls. Parsed from ILLIXR_BIPHONY_DISABLE_GSO.
+    bool disable_gso_ = false;
+
     // Extra local source addresses to bind for additional multipath QUIC
     // paths (client-only; mirrors the repeatable `-A`/`--address` CLI flag
     // of the Biphony example clients and biphony::ClientConfig::address()).

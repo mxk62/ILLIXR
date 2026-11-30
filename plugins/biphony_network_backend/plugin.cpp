@@ -72,6 +72,9 @@ biphony_network_backend::biphony_network_backend(const std::string& name_, phone
     if (switchboard_->get_env_char("ILLIXR_BIPHONY_INITIAL_MAX_PATH_ID")) {
         initial_max_path_id_ = std::stoull(switchboard_->get_env_char("ILLIXR_BIPHONY_INITIAL_MAX_PATH_ID"));
     }
+    if (switchboard_->get_env_char("ILLIXR_BIPHONY_DISABLE_GSO")) {
+        disable_gso_ = std::stoi(switchboard_->get_env_char("ILLIXR_BIPHONY_DISABLE_GSO")) != 0;
+    }
     if (switchboard_->get_env_char("ILLIXR_BIPHONY_CLIENT_ADDRESSES")) {
         client_addresses_ = split_comma_separated(switchboard_->get_env_char("ILLIXR_BIPHONY_CLIENT_ADDRESSES"));
     }
@@ -159,6 +162,10 @@ void biphony_network_backend::start_server() {
     }
     if (initial_max_path_id_ != 0) {
         cfg.initial_max_path_id(initial_max_path_id_);
+    }
+    if (disable_gso_) {
+        cfg.disable_gso(true);
+        spdlog::get("illixr")->info("[biphony_network_backend] UDP GSO disabled (ILLIXR_BIPHONY_DISABLE_GSO)");
     }
     if (!cfg.valid()) {
         spdlog::get("illixr")->critical("[biphony_network_backend] invalid server config: {}", biphony::last_error_message());
