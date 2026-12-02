@@ -261,16 +261,13 @@ void tcp_network_backend::topic_send(std::string topic_name, std::string&& messa
 // Helper function to queue a received message into the corresponding topic
 void tcp_network_backend::topic_receive(const std::string& topic_name, std::vector<char>& message, uint64_t seq) {
     if (topic_name == network::LATENCY_ACK_TOPIC) {
-        if (message.size() >= 8) {
-            uint64_t acked_seq;
-            std::memcpy(&acked_seq, message.data(), 8);
-            network::pending_send_info info;
-            if (pending_sends_.complete(acked_seq, info)) {
-                auto   now     = std::chrono::steady_clock::now();
-                double rtt_ms  = std::chrono::duration<double, std::milli>(now - info.sent_at).count();
-                double send_ms = std::chrono::duration<double, std::milli>(info.sent_at - start_time_).count();
-                rtt_logger_.log(acked_seq, info.topic_name, info.bytes, send_ms, rtt_ms);
-            }
+        auto                       now = std::chrono::steady_clock::now();
+        uint64_t                   acked_seq;
+        network::ack_timestamps    ts;
+        network::pending_send_info info;
+        if (network::parse_ack_header(message.data(), message.size(), acked_seq, ts) &&
+            pending_sends_.complete(acked_seq, info)) {
+            rtt_logger_.log_ack(acked_seq, info.topic_name, info.bytes, start_time_, info.sent_at, ts, now);
         }
         return;
     }
@@ -301,9 +298,9 @@ void tcp_network_backend::topic_receive(const std::string& topic_name, std::vect
     }
 
     if (rtt_logger_.enabled()) {
-        std::string ack_payload;
-        ack_payload.resize(8);
-        std::memcpy(ack_payload.data(), &seq, 8);
+        // TCP delivers in order, so arrival and delivery coincide here.
+        auto        now         = std::chrono::steady_clock::now();
+        std::string ack_payload = network::make_ack_payload(seq, now, now);
         send_to_peer(network::LATENCY_ACK_TOPIC, std::move(ack_payload));
     }
 

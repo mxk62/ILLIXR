@@ -38,7 +38,10 @@ public:
     bool is_topic_networked(std::string topic_name) override;
     void topic_send(std::string topic_name, std::string&& message) override;
     // seq: the message's per-topic sequence number, echoed back in its RTT ack.
-    void topic_receive(const std::string& topic_name, std::vector<char>& message, uint64_t seq);
+    // arrival: when the message came out of Biphony, reported in that ack for
+    // the sender's one-way delay.
+    void topic_receive(const std::string& topic_name, std::vector<char>& message, uint64_t seq,
+                       std::chrono::steady_clock::time_point arrival);
     void start_client() override;
     void start_server() override;
     void stop() override;
@@ -62,20 +65,28 @@ private:
     void send_to_peer(const std::string& topic_name, std::string&& message, network::topic_config::priority_type priority,
                       bool track_rtt = false);
 
-    // Handles a message on network::LATENCY_ACK_TOPIC: logs the RTT of the
-    // send it acknowledges.
-    void handle_latency_ack(const std::vector<char>& message);
+    // Handles a message on network::LATENCY_ACK_TOPIC (which came out of
+    // Biphony at `arrival`): logs the RTT and one-way delays of the send it
+    // acknowledges.
+    void handle_latency_ack(const std::vector<char>& message, std::chrono::steady_clock::time_point arrival);
 
     // Returns the RTT tracker for one topic, creating it on first use.
     network::pending_send_tracker& pending_sends_for(const std::string& topic_name);
 
     // Delivers a topic's messages to topic_receive() in sender seq order.
-    void deliver_in_order(const std::string& topic_name, uint64_t seq, std::vector<char>&& message);
+    void deliver_in_order(const std::string& topic_name, uint64_t seq, std::vector<char>&& message,
+                          std::chrono::steady_clock::time_point arrival);
+
+    // A message held for an earlier one, with its arrival instant.
+    struct held_message {
+        std::vector<char>                     data;
+        std::chrono::steady_clock::time_point arrival;
+    };
 
     // Per-topic receive-side reorder buffer; touched only by the read thread.
     struct reorder_state {
-        uint64_t                              next_seq = 0;
-        std::map<uint64_t, std::vector<char>> held;
+        uint64_t                         next_seq = 0;
+        std::map<uint64_t, held_message> held;
     };
 
     std::unordered_map<std::string, reorder_state> reorder_;

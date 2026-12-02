@@ -93,7 +93,8 @@ following env var to turn on logging:
 ILLIXR_LATENCY_CSV: Path to a CSV file, e.g. "metrics/tcp_latency.csv". When set, the
   receiver of every real-topic message immediately acks it, and the original sender logs
   one row per acked message: seq, topic_name, message_bytes, send_time_ms_since_start
-  (elapsed ms since this process started), rtt_ms. The file is flushed on plugin stop.
+  (elapsed ms since this process started), rtt_ms, owd_ms, owd_delivered_ms, ack_owd_ms
+  (the one-way delays described below). The file is flushed on plugin stop.
   Unset (the default): no CSV output and no ack traffic; the sequence field is still
   present in every frame regardless (both ends of the connection always run the same
   protocol).
@@ -109,6 +110,24 @@ receiver's own dispatch/ack-send time alongside pure network transit, i.e. it's 
 application-level round trip, not a raw wire-only echo. Because the receiver only acks when
 its own `rtt_logger_` is enabled, `ILLIXR_LATENCY_CSV` needs to be set on both the sending
 and receiving process to get numbers on the sender's side.
+
+The ack also carries three timestamps taken by the receiver, from which the sender derives
+one-way delays (OWD) for the same row:
+
+| Column | Meaning |
+|---|---|
+| `owd_ms` | send → the message comes out of the receiver's transport |
+| `owd_delivered_ms` | send → the message is delivered in order to the receiver's switchboard (Biphony: adds the time it waited for an earlier message of its topic; TCP: same as `owd_ms`) |
+| `ack_owd_ms` | the ack's own trip back from the receiver to the sender |
+
+So the device's CSV holds device → server one-way delays and the server's CSV holds server →
+device ones. Unlike `rtt_ms`, which depends on the path the ack took (with Biphony multipath
+it can take a different path than the message), `owd_ms` covers only the message's own trip.
+The timestamps come from `std::chrono::steady_clock` (`CLOCK_MONOTONIC` on Linux), which is
+shared by all processes on one machine — including ones in other network namespaces, such
+as inside a mahimahi shell — so the OWD columns are valid only when the device and the
+server run on the same machine. Across machines they include the offset between the two
+clocks.
 
 ### Examples
 
