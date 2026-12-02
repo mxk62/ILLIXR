@@ -29,12 +29,18 @@ set(BIPHONY_REPO "git@github.com:NSF-Breaking-Low-Agora/biphony_quiche.git")
 # reproducibility. Update this as Biphony's FFI stabilizes.
 #
 # This is the tip of `issues/24`: the C/C++ FFI (including
-# biphony_init_logging()), the one-shot-stream-retirement fix, and the fix
-# for the engine panic it introduced (retired peer streams tracked in
-# partial_outgoing), on top of main. `issues/24` is periodically rebased
-# onto main, which makes older pins unreachable; when a fetch fails with
-# "reference is not a tree", re-pin to the branch's current tip.
-set(BIPHONY_TAG  "97c39c3dbf7c863fa70c6e43cd61d2774a9ca8cd")
+# biphony_init_logging()), the one-shot-stream-retirement fix, the fix for
+# the engine panic it introduced (retired peer streams tracked in
+# partial_outgoing), and a Default impl for ServerArgs that keeps the ffi
+# feature building when main adds server options, on top of main.
+# `issues/24` is periodically rebased onto main, which makes older pins
+# unreachable; when a fetch fails with "reference is not a tree", re-pin to
+# the branch's current tip.
+#
+# It does not include the fix for oversized GSO sends (Biphony issue #40),
+# which stalls the connection at higher video bitrates with multipath
+# steering. Set ILLIXR_BIPHONY_DISABLE_GSO=1 on the server to avoid it.
+set(BIPHONY_TAG  "5cf6444dced682c9415aa563734dfe5dc68eafe7")
 
 FetchContent_Declare(Biphony
                       GIT_REPOSITORY ${BIPHONY_REPO}
